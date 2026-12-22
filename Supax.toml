@@ -1,0 +1,16 @@
+[package]
+name = "crypto"
+version = "0.1.2"
+description = "Hashes, ciphers, signatures and key exchange"
+license = "MIT"
+repository = "https://github.com/supax0/crypto"
+
+[package.names]
+ar = "تشفير"
+
+[dependencies]
+bigint = "0.1.2"
+data_encoding = "0.1.2"
+
+[lib]
+path = "src/crypto.sn"
