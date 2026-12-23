@@ -1,0 +1,314 @@
+// Every primitive against published vectors. The files in tests/fixtures name
+// their sources: NIST, RSA Laboratories, RFC 6070, RFC 6979 and Project
+// Wycheproof, whose invalid cases must be refused.
+import std.debug.assert;
+import std.env.environment;
+from std.fs.path import join;
+import std.fs.read_file;
+import std.io.println;
+import std.process.panic;
+import std.text.from_bytes;
+import std.text.number;
+import crypto.aes;
+import crypto.aes_gcm;
+import crypto.chacha20_poly1305;
+import crypto.des;
+import crypto.digest;
+import crypto.ecdsa;
+import crypto.ed25519;
+import crypto.rc2;
+import crypto.rsa;
+import crypto.sha1;
+import crypto.sha256;
+import crypto.sha512;
+import crypto.x25519;
+import data_encoding.hex;
+
+// The lines of a file of vectors, each cut into its fields.
+def vectors(name: string): vector vector string {
+    let base: mutable string = ".";
+    match get_environment_variable(&"SUPAX_MANIFEST_DIR") with | result.ok(option.some(folder)) -> { base := folder; } | _ -> { };
+    let lines: mutable vector vector string = [];
+    match read_bytes(&join(&join(&base, &"tests/fixtures"), &name)) with
+    | result.err(_) -> { panic("a fixture is missing"); }
+    | result.ok(bytes) -> {
+        let fields: mutable vector string = [];
+        let current: mutable vector u8 = [];
+        for b in &bytes {
+            if (*b == 0x20 || *b == 0x0A) { append(fields, from_bytes(&current)); current := []; } else { append(current, *b); };
+            if (*b == 0x0A) {
+                if (fields[0] != "#") { append(lines, fields); };
+                fields := [];
+            };
+        };
+    };
+    assert(length(lines) > 0);
+    return lines;
+}
+
+// The bytes a field writes in hexadecimal; "-" is none.
+def bytes_of(field: &string): vector u8 {
+    if (*field == "-") { return []; };
+    match hex_decode(field) with
+    | result.ok(bytes) -> { return bytes; }
+    | result.err(_) -> { println(*field); panic("not hexadecimal"); };
+}
+
+def number_of(field: &string): uint {
+    match parse_uint(field) with | result.ok(value) -> { return value; } | result.err(_) -> { panic("not a number"); };
+}
+
+def algorithm(name: &string): hash_algorithm {
+    if (*name == "sha1") { return خوارزمية_تجزئة.تجزئة_شا1(); };
+    if (*name == "sha256") { return خوارزمية_تجزئة.تجزئة_شا256(); };
+    if (*name == "sha384") { return خوارزمية_تجزئة.تجزئة_شا384(); };
+    assert(*name == "sha512");
+    return خوارزمية_تجزئة.تجزئة_شا512();
+}
+
+def curve(name: &string): elliptic_curve {
+    if (*name == "p256") { return منحنى_إهليلجي.منحنى_بي256(); };
+    assert(*name == "p384");
+    return منحنى_إهليلجي.منحنى_بي384();
+}
+
+// The answer as a field writes it.
+def answer(found: &option vector u8): string {
+    match *found with
+    | option.none -> { return "none"; }
+    | option.some(bytes) -> { if (length(bytes) == 0) { return "-"; } else { return hex_encode(&bytes); }; };
+}
+
+@@test
+def digests(): unit {
+    let all: vector vector string = vectors("digests.txt");
+    for v in &all {
+        let message: vector u8 = bytes_of(&(*v)[1]);
+        assert(hex_encode(&hash_digest(algorithm(&(*v)[0]), &message)) == (*v)[2]);
+        if ((*v)[0] == "sha1") { assert(hex_encode(&sha1(&message)) == (*v)[2]); };
+        if ((*v)[0] == "sha256") {
+            assert(hex_encode(&sha256(&message)) == (*v)[2]);
+            assert(answer(&sha256_range(&message, 0, length(message) as uint)) == (*v)[2]);
+        };
+        if ((*v)[0] == "sha384") { assert(hex_encode(&sha384(&message)) == (*v)[2]); };
+        if ((*v)[0] == "sha512") { assert(hex_encode(&sha512(&message)) == (*v)[2]); };
+        assert(hash_digest_size(algorithm(&(*v)[0])) * 2 == (length((*v)[2]) as uint));
+    };
+}
+
+@@test
+def hmac_tags(): unit {
+    let all: vector vector string = vectors("hmac.txt");
+    for v in &all {
+        let key: vector u8 = bytes_of(&(*v)[1]);
+        let message: vector u8 = bytes_of(&(*v)[2]);
+        assert(hex_encode(&hmac(algorithm(&(*v)[0]), &key, &message)) == (*v)[3]);
+        if ((*v)[0] == "sha256") { assert(hex_encode(&hmac_sha256(&key, &message)) == (*v)[3]); };
+    };
+}
+
+@@test
+def hkdf_keys(): unit {
+    let all: vector vector string = vectors("hkdf.txt");
+    for v in &all {
+        let input: vector u8 = bytes_of(&(*v)[1]);
+        let salt: vector u8 = bytes_of(&(*v)[2]);
+        let info: vector u8 = bytes_of(&(*v)[3]);
+        let size: uint = number_of(&(*v)[4]);
+        let kind: hash_algorithm = algorithm(&(*v)[0]);
+        let extracted: vector u8 = hkdf_extract(algorithm(&(*v)[0]), &salt, &input);
+        assert(answer(&hkdf_expand(kind, &extracted, &info, size)) == (*v)[5]);
+        if ((*v)[0] == "sha256") {
+            assert(answer(&hkdf_sha256(&salt, &input, &info, size)) == (*v)[5]);
+            assert(hkdf_sha256_extract(&salt, &input) == extracted);
+            assert(answer(&hkdf_sha256_expand(&extracted, &info, size)) == (*v)[5]);
+        };
+    };
+}
+
+@@test
+def pbkdf2_keys(): unit {
+    let all: vector vector string = vectors("pbkdf2.txt");
+    for v in &all {
+        let password: vector u8 = bytes_of(&(*v)[1]);
+        let salt: vector u8 = bytes_of(&(*v)[2]);
+        let rounds: uint = number_of(&(*v)[3]);
+        let size: uint = number_of(&(*v)[4]);
+        assert(answer(&pbkdf2(algorithm(&(*v)[0]), &password, &salt, rounds, size)) == (*v)[5]);
+        if ((*v)[0] == "sha256") { assert(answer(&pbkdf2_hmac_sha256(&password, &salt, rounds, size)) == (*v)[5]); };
+    };
+}
+
+@@test
+def aes_blocks(): unit {
+    let all: vector vector string = vectors("aes_blocks.txt");
+    for v in &all {
+        match aes_expand_key(&bytes_of(&(*v)[0])) with
+        | option.none -> { assert(false); }
+        | option.some(key) -> {
+            assert(hex_encode(&aes_encrypt_block(&key, &bytes_of(&(*v)[1]), 0)) == (*v)[2]);
+            assert(hex_encode(&aes_decrypt_block(&key, &bytes_of(&(*v)[2]), 0)) == (*v)[1]);
+        };
+    };
+}
+
+@@test
+def aes_cbc_messages(): unit {
+    let all: vector vector string = vectors("aes_cbc.txt");
+    for v in &all {
+        assert(answer(&aes_cbc_decrypt(&bytes_of(&(*v)[0]), &bytes_of(&(*v)[1]), &bytes_of(&(*v)[2]))) == (*v)[3]);
+    };
+}
+
+@@test
+def triple_des_and_rc2_messages(): unit {
+    let all: vector vector string = vectors("legacy_cbc.txt");
+    for v in &all {
+        let key: vector u8 = bytes_of(&(*v)[1]);
+        let start: vector u8 = bytes_of(&(*v)[3]);
+        let sealed: vector u8 = bytes_of(&(*v)[4]);
+        if ((*v)[0] == "3des") {
+            assert(answer(&triple_des_cbc_decrypt(&key, &start, &sealed)) == (*v)[5]);
+        } else {
+            assert(answer(&rc2_cbc_decrypt(&key, number_of(&(*v)[2]), &start, &sealed)) == (*v)[5]);
+        };
+    };
+}
+
+@@test
+def aes_gcm_messages(): unit {
+    let all: vector vector string = vectors("aes_gcm.txt");
+    for v in &all {
+        let key: vector u8 = bytes_of(&(*v)[0]);
+        let nonce: vector u8 = bytes_of(&(*v)[1]);
+        let extra: vector u8 = bytes_of(&(*v)[2]);
+        let sealed: vector u8 = bytes_of(&(*v)[4]);
+        let opened: option vector u8 = aes_gcm_open(&key, &nonce, &extra, &sealed);
+        if ((*v)[5] == "valid") {
+            assert(answer(&aes_gcm_seal(&key, &nonce, &extra, &bytes_of(&(*v)[3]))) == (*v)[4]);
+            assert(answer(&opened) == (*v)[3]);
+        } else { assert(answer(&opened) == "none"); };
+    };
+}
+
+@@test
+def chacha20_poly1305_messages(): unit {
+    let all: vector vector string = vectors("chacha20_poly1305.txt");
+    for v in &all {
+        let key: vector u8 = bytes_of(&(*v)[0]);
+        let nonce: vector u8 = bytes_of(&(*v)[1]);
+        let extra: vector u8 = bytes_of(&(*v)[2]);
+        let sealed: vector u8 = bytes_of(&(*v)[4]);
+        let opened: option vector u8 = chacha20_poly1305_open(&key, &nonce, &extra, &sealed);
+        if ((*v)[5] == "valid") {
+            assert(hex_encode(&chacha20_poly1305_seal(&key, &nonce, &extra, &bytes_of(&(*v)[3]))) == (*v)[4]);
+            assert(answer(&opened) == (*v)[3]);
+        } else { assert(answer(&opened) == "none"); };
+    };
+}
+
+@@test
+def ecdsa_signatures(): unit {
+    let all: vector vector string = vectors("ecdsa.txt");
+    for v in &all {
+        let digest: mutable vector u8 = sha256(&bytes_of(&(*v)[2]));
+        if ((*v)[0] == "p384") { digest := sha384(&bytes_of(&(*v)[2])); };
+        assert(ecdsa_verify(curve(&(*v)[0]), &bytes_of(&(*v)[1]), &digest, &bytes_of(&(*v)[3])) == ((*v)[4] == "valid"));
+    };
+}
+
+@@test
+def ecdsa_signs_as_rfc_6979_does(): unit {
+    let all: vector vector string = vectors("ecdsa_sign.txt");
+    for v in &all {
+        let private: vector u8 = bytes_of(&(*v)[1]);
+        assert(answer(&ecdsa_public_key(curve(&(*v)[0]), &private)) == (*v)[2]);
+        let message: vector u8 = bytes_from_text(copy_text(&(*v)[3]));
+        let digest: mutable vector u8 = sha256(&message);
+        let kind: mutable hash_algorithm = خوارزمية_تجزئة.تجزئة_شا256();
+        if ((*v)[0] == "p384") { digest := sha384(&message); kind := خوارزمية_تجزئة.تجزئة_شا384(); };
+        assert(answer(&ecdsa_sign(curve(&(*v)[0]), kind, &private, &digest)) == (*v)[4]);
+    };
+}
+
+@@test
+def ecdh_secrets(): unit {
+    let all: vector vector string = vectors("ecdh.txt");
+    for v in &all {
+        assert(answer(&ecdh_agree(curve(&(*v)[0]), &bytes_of(&(*v)[1]), &bytes_of(&(*v)[2]))) == (*v)[3]);
+    };
+}
+
+@@test
+def ed25519_signatures(): unit {
+    let all: vector vector string = vectors("ed25519.txt");
+    for v in &all {
+        assert(ed25519_verify(&bytes_of(&(*v)[0]), &bytes_of(&(*v)[1]), &bytes_of(&(*v)[2])) == ((*v)[3] == "valid"));
+    };
+}
+
+@@test
+def ed25519_signs_as_rfc_8032_does(): unit {
+    // RFC 8032 section 7.1, tests 1, 2 and 3.
+    let seeds: vector string = [
+        "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+        "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+        "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7"
+    ];
+    let keys: vector string = [
+        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+        "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+        "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025"
+    ];
+    let messages: vector string = ["-", "72", "af82"];
+    let signatures: vector string = [
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+        "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+        "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a"
+    ];
+    for i in 0..3 {
+        let seed: vector u8 = bytes_of(&seeds[i as uint]);
+        assert(answer(&ed25519_public_key(&seed)) == keys[i as uint]);
+        assert(answer(&ed25519_sign(&seed, &bytes_of(&messages[i as uint]))) == signatures[i as uint]);
+    };
+}
+
+@@test
+def x25519_secrets(): unit {
+    let all: vector vector string = vectors("x25519.txt");
+    for v in &all {
+        assert(hex_encode(&x25519(&bytes_of(&(*v)[0]), &bytes_of(&(*v)[1]))) == (*v)[2]);
+    };
+    // RFC 7748 section 6.1.
+    assert(hex_encode(&x25519_public_key(&bytes_of(&"77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"))) == "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a");
+}
+
+@@test
+def rsa_signatures(): unit {
+    let all: vector vector string = vectors("rsa_pkcs1.txt");
+    for v in &all {
+        let key: rsa_public_key = rsa_public_key_new(&bytes_of(&(*v)[0]), &bytes_of(&(*v)[1]));
+        assert(rsa_verify_pkcs1v15(&key, خوارزمية_تجزئة.تجزئة_شا256(), &sha256(&bytes_of(&(*v)[2])), &bytes_of(&(*v)[3])) == ((*v)[4] == "valid"));
+    };
+    let more: vector vector string = vectors("rsa_pss.txt");
+    for v in &more {
+        let key: rsa_public_key = rsa_public_key_new(&bytes_of(&(*v)[0]), &bytes_of(&(*v)[1]));
+        assert(rsa_verify_pss(&key, خوارزمية_تجزئة.تجزئة_شا256(), &sha256(&bytes_of(&(*v)[2])), &bytes_of(&(*v)[3])) == ((*v)[4] == "valid"));
+    };
+}
+
+@@test
+def rsa_pss_signs_with_a_given_salt(): unit {
+    let all: vector vector string = vectors("rsa_pss_sign.txt");
+    for v in &all {
+        let key: rsa_private_key = {
+            العام: rsa_public_key_new(&bytes_of(&(*v)[0]), &bytes_of(&(*v)[1])),
+            الأولي_الأول: bytes_of(&(*v)[2]),
+            الأولي_الثاني: bytes_of(&(*v)[3]),
+            أس_الأول: bytes_of(&(*v)[4]),
+            أس_الثاني: bytes_of(&(*v)[5]),
+            معامل_الثاني: bytes_of(&(*v)[6])
+        };
+        assert(answer(&rsa_sign_pss(&key, خوارزمية_تجزئة.تجزئة_شا1(), &sha1(&bytes_of(&(*v)[7])), &bytes_of(&(*v)[8]))) == (*v)[9]);
+    };
+}

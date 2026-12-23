@@ -1,0 +1,147 @@
+// The stream cipher and the authenticator of RFC 8439, the mask generation
+// function of RFC 8017, and sizes and values the primitives must refuse.
+import std.debug.assert;
+import std.process.panic;
+import std.text.from_bytes;
+import crypto.aes;
+import crypto.aes_gcm;
+import crypto.bignum;
+import crypto.chacha20_poly1305;
+import crypto.des;
+import crypto.digest;
+import crypto.ecdsa;
+import crypto.ed25519;
+import crypto.rc2;
+import crypto.rsa;
+import crypto.sha256;
+import crypto.x25519;
+import data_encoding.hex;
+
+def bytes_of(digits: string): vector u8 {
+    match hex_decode(&digits) with
+    | result.ok(bytes) -> { return bytes; }
+    | result.err(_) -> { panic("not hexadecimal"); };
+}
+
+def zeros(count: int): vector u8 {
+    let out: mutable vector u8 = [];
+    for _ in 0..count { append(out, 0); };
+    return out;
+}
+
+def refused(found: option vector u8): bool {
+    match found with | option.none -> { return true; } | option.some(_) -> { return false; };
+}
+
+@@test
+def chacha20_of_rfc_8439(): unit {
+    let key: vector u8 = bytes_of("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    // Section 2.3.2.
+    let block: vector u8 = chacha20_block(&key, 1, &bytes_of("000000090000004a00000000"));
+    assert(hex_encode(&block) == "10f1e7e4d13b5915500fdd1fa32071c4c7d1f4c733c068030422aa9ac3d46c4ed2826446079faa0914c2d705d98b02a2b5129cd1de164eb9cbd083e8a2503c4e");
+    // Section 2.4.2.
+    let text: vector u8 = bytes_from_text("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
+    let nonce: vector u8 = bytes_of("000000000000004a00000000");
+    let hidden: vector u8 = chacha20_xor(&key, 1, &nonce, &text);
+    assert(hex_encode(&hidden) == "6e2e359a2568f98041ba0728dd0d6981e97e7aec1d4360c20a27afccfd9fae0bf91b65c5524733ab8f593dabcd62b3571639d624e65152ab8f530c359f0861d807ca0dbf500d6a6156a38e088a22b65e52bc514d16ccf806818ce91ab77937365af90bbf74a35be6b40b8eedf2785e42874d");
+    assert(chacha20_xor(&key, 1, &nonce, &hidden) == text);
+    // Section 2.5.2.
+    let tag: vector u8 = poly1305(&bytes_of("85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b"), &bytes_from_text("Cryptographic Forum Research Group"));
+    assert(hex_encode(&tag) == "a8061dc1305136c6c22b8baf0c0127a9");
+}
+
+@@test
+def mask_generation(): unit {
+    // RFC 8017 appendix B.2.1, computed with the hashlib module of CPython.
+    assert(hex_encode(&mgf1(خوارزمية_تجزئة.تجزئة_شا1(), &bytes_from_text("foo"), 3)) == "1ac907");
+    assert(hex_encode(&mgf1(خوارزمية_تجزئة.تجزئة_شا1(), &bytes_from_text("bar"), 50)) == "bc0c655e016bc2931d85a2e675181adcef7f581f76df2739da74faac41627be2f7f415c89e983fd0ce80ced9878641cb4876");
+    assert(hex_encode(&mgf1(خوارزمية_تجزئة.تجزئة_شا256(), &bytes_from_text("bar"), 50)) == "382576a7841021cc28fc4c0948753fb8312090cea942ea4c4e735d10dc724b155f9f6069f289d61daca0cb814502ef04eae1");
+}
+
+@@test
+def modular_powers(): unit {
+    // 4 to the 13th modulo 497 is 445.
+    match montgomery_new(&bytes_of("000001f1")) with
+    | option.none -> { assert(false); }
+    | option.some(context) -> {
+        match bignum_from_bytes(&bytes_of("04"), 1) with
+        | option.none -> { assert(false); }
+        | option.some(base) -> {
+            let power: vector uint = modular_exponent(&base, &bytes_of("0d"), &context);
+            assert(length(power) == 1 && power[0] == 445);
+        };
+    };
+    // An even modulus has no Montgomery form, and 5 bytes do not fit one limb.
+    match montgomery_new(&bytes_of("0100")) with | option.some(_) -> { assert(false); } | option.none -> { };
+    match bignum_from_bytes(&bytes_of("0100000000"), 1) with | option.some(_) -> { assert(false); } | option.none -> { };
+}
+
+@@test
+def wrong_sizes_are_refused(): unit {
+    let sizes: vector int = [0, 15, 17, 31, 33];
+    for size in &sizes {
+        match aes_expand_key(&zeros(*size)) with | option.some(_) -> { assert(false); } | option.none -> { };
+        assert(refused(aes_gcm_seal(&zeros(*size), &zeros(12), &zeros(0), &zeros(1))));
+        assert(refused(ed25519_public_key(&zeros(*size))));
+        assert(refused(ed25519_sign(&zeros(*size), &zeros(0))));
+        assert(!ed25519_verify(&zeros(*size), &zeros(0), &zeros(64)));
+        assert(refused(ecdsa_public_key(منحنى_إهليلجي.منحنى_بي256(), &zeros(*size))));
+    };
+    // Only nonces of 96 bits.
+    assert(refused(aes_gcm_seal(&zeros(16), &zeros(11), &zeros(0), &zeros(1))));
+    assert(refused(aes_gcm_open(&zeros(16), &zeros(13), &zeros(0), &zeros(17))));
+    // A sealed message holds at least its tag.
+    assert(refused(aes_gcm_open(&zeros(16), &zeros(12), &zeros(0), &zeros(15))));
+    assert(refused(chacha20_poly1305_open(&zeros(32), &zeros(12), &zeros(0), &zeros(15))));
+    assert(refused(aes_cbc_decrypt(&zeros(16), &zeros(15), &zeros(16))));
+    assert(refused(aes_cbc_decrypt(&zeros(16), &zeros(16), &zeros(0))));
+    assert(refused(aes_cbc_decrypt(&zeros(16), &zeros(16), &zeros(17))));
+    assert(refused(triple_des_cbc_decrypt(&zeros(16), &zeros(8), &zeros(8))));
+    assert(refused(triple_des_cbc_decrypt(&zeros(24), &zeros(7), &zeros(8))));
+    assert(refused(triple_des_cbc_decrypt(&zeros(24), &zeros(8), &zeros(9))));
+    assert(refused(rc2_cbc_decrypt(&zeros(0), 40, &zeros(8), &zeros(8))));
+    assert(refused(rc2_cbc_decrypt(&zeros(129), 1024, &zeros(8), &zeros(8))));
+    assert(refused(rc2_cbc_decrypt(&zeros(16), 0, &zeros(8), &zeros(8))));
+}
+
+@@test
+def derivation_limits(): unit {
+    assert(refused(pbkdf2(خوارزمية_تجزئة.تجزئة_شا256(), &zeros(1), &zeros(1), 0, 32)));
+    // RFC 5869 section 2.3: at most 255 digests.
+    assert(!refused(hkdf_expand(خوارزمية_تجزئة.تجزئة_شا256(), &zeros(32), &zeros(0), 8160)));
+    assert(refused(hkdf_expand(خوارزمية_تجزئة.تجزئة_شا256(), &zeros(32), &zeros(0), 8161)));
+    let bytes: vector u8 = bytes_from_text("xabcx");
+    assert(!refused(sha256_range(&bytes, 5, 0)));
+    assert(refused(sha256_range(&bytes, 4, 2)));
+    assert(refused(sha256_range(&bytes, 6, 0)));
+    assert(refused(sha256_range(&bytes, 1, 18446744073709551615)));
+    match sha256_range(&bytes, 1, 3) with
+    | option.some(found) -> { assert(constant_time_digest_equal(&found, &sha256(&bytes_from_text("abc")))); assert(!constant_time_digest_equal(&found, &zeros(32))); }
+    | option.none -> { assert(false); };
+    assert(!constant_time_digest_equal(&zeros(31), &zeros(32)));
+}
+
+@@test
+def private_keys_outside_the_group_are_refused(): unit {
+    // The order of P-256, FIPS 186-4 D.1.2.3: 0 and the order itself are not
+    // keys; the order less one is.
+    let digest: vector u8 = sha256(&zeros(0));
+    let order: vector u8 = bytes_of("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
+    assert(refused(ecdsa_public_key(منحنى_إهليلجي.منحنى_بي256(), &zeros(32))));
+    assert(refused(ecdsa_public_key(منحنى_إهليلجي.منحنى_بي256(), &order)));
+    assert(refused(ecdsa_sign(منحنى_إهليلجي.منحنى_بي256(), خوارزمية_تجزئة.تجزئة_شا256(), &order, &digest)));
+    let last: mutable vector u8 = bytes_of(hex_encode(&order));
+    last[31] := 0x50;
+    // Its public point has the x of the generator.
+    match ecdsa_public_key(منحنى_إهليلجي.منحنى_بي256(), &last) with
+    | option.none -> { assert(false); }
+    | option.some(point) -> { assert(sha256_range(&point, 1, 32) == sha256_range(&bytes_of("046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"), 1, 32)); };
+}
+
+@@test
+def an_x25519_secret_of_zeros_is_told(): unit {
+    // RFC 7748 section 6.1: the all-zero value must be refused by the caller;
+    // the point of order 1 gives it.
+    assert(x25519_shared_secret_is_zero(&x25519(&bytes_of("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"), &zeros(32))));
+    assert(!x25519_shared_secret_is_zero(&bytes_of("0000000000000000000000000000000000000000000000000000000000000001")));
+}
