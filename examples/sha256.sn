@@ -1,5 +1,5 @@
 // SHA-256 of a byte vector, printed as hexadecimal.
-import std.io.println;
+import std.io.stdio.println;
 import crypto.sha256;
 import data_encoding.hex;
 

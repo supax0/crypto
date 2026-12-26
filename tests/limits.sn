@@ -1,8 +1,7 @@
 // The stream cipher and the authenticator of RFC 8439, the mask generation
 // function of RFC 8017, and sizes and values the primitives must refuse.
-import std.debug.assert;
-import std.process.panic;
-import std.text.from_bytes;
+import std.panicking;
+import std.string.from_bytes;
 import crypto.aes;
 import crypto.aes_gcm;
 import crypto.bignum;
@@ -84,6 +83,7 @@ def wrong_sizes_are_refused(): unit {
         assert(refused(aes_gcm_seal(&zeros(*size), &zeros(12), &zeros(0), &zeros(1))));
         assert(refused(ed25519_public_key(&zeros(*size))));
         assert(refused(ed25519_sign(&zeros(*size), &zeros(0))));
+        assert(refused(ed25519_sign_expanded(&zeros(*size), &zeros(0))));
         assert(!ed25519_verify(&zeros(*size), &zeros(0), &zeros(64)));
         assert(refused(ecdsa_public_key(منحنى_إهليلجي.منحنى_بي256(), &zeros(*size))));
     };

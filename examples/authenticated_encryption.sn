@@ -1,7 +1,7 @@
 // Authenticated encryption roundtrip: encrypt and authenticate, then decrypt; tampering is detected.
-import std.io.println;
-import std.text.number;
-import std.text.from_bytes;
+import std.io.stdio.println;
+import std.string.number;
+import std.string.from_bytes;
 import crypto.chacha20_poly1305;
 
 def main(): int {

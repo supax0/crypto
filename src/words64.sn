@@ -1,14 +1,24 @@
-// 64-bit word arithmetic for std crypto (SHA-512/384), on the compiler's
-// wrapping intrinsics (as std.math.wrapping): one machine add or shift each,
+// 64-bit word arithmetic (SHA-512/384), on the compiler's wrapping
+// intrinsics (as std.num.int_macros): one machine add or shift each,
 // where crypto.words once split the words into 32-bit halves. Kept apart
 // from crypto.words, which the compiler itself imports through SHA-256
 // and the C Stage0 compiles. None of these helpers branches on its data.
 
 مرادف جمع_ملتف_بدائيا = بدائي_جمع_ملتف;
 مرادف إزاحة_يسرى_ملتفة_بدائيا = بدائي_إزاحة_يسرى_ملتفة;
+مرادف ضرب_ملتف_بدائيا = بدائي_ضرب_ملتف;
 
 عام عرف جمع64_تشفير(أ: طبيعي، ب: طبيعي): طبيعي {
     أرجع جمع_ملتف_بدائيا(أ، ب);
+}
+
+عام عرف ضرب64_تشفير(أ: طبيعي، ب: طبيعي): طبيعي {
+    أرجع ضرب_ملتف_بدائيا(أ، ب);
+}
+
+// Drops the bits that leave the word. The amount is 0..63.
+عام عرف أزح_يسار64_تشفير(الكلمة: طبيعي، المقدار: طبيعي): طبيعي {
+    أرجع إزاحة_يسرى_ملتفة_بدائيا(الكلمة، المقدار);
 }
 
 // The amount is 1..63.

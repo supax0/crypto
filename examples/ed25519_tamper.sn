@@ -1,7 +1,7 @@
 // Ed25519 signature verification rejects modified messages.
-import std.io.println;
+import std.io.stdio.println;
 import crypto.ed25519;
-import std.text.from_bytes;
+import std.string.from_bytes;
 
 def main(): int {
     let seed: mutable vector u8 = [];

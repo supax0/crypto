@@ -1,7 +1,7 @@
 // ChaCha20-Poly1305 round trip: seal a message with associated data, open it and print the
 // clear text.
-import std.io.println;
-import std.text.from_bytes;
+import std.io.stdio.println;
+import std.string.from_bytes;
 import crypto.chacha20_poly1305;
 
 def main(): int {

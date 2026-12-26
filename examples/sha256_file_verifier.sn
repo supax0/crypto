@@ -1,7 +1,7 @@
 // Verifying a file with SHA-256: hash the content before writing it, read the file back
 // and compare the two digests byte by byte.
-import std.io.println;
-import std.text.from_bytes;
+import std.io.stdio.println;
+import std.string.from_bytes;
 import crypto.sha256;
 import std.fs.write_file;
 import std.fs.read_file;

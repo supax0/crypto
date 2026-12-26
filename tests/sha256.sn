@@ -1,4 +1,4 @@
-import std.debug.assert;
+import std.panicking;
 import crypto.sha256;
 
 @@test

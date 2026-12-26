@@ -60,7 +60,7 @@ supax add crypto
 - This package has not been independently audited.
 - Never encrypt two messages with the same key and nonce.
 - SHA-1, Triple DES and RC2 are broken or obsolete, and exist only for reading old key files.
-- Random keys and salts come from the standard library's `std.random.system`.
+- Random keys and salts come from the standard library's `std.random`.
 
 ## Dependencies
 

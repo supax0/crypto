@@ -1,6 +1,6 @@
 // HMAC-SHA256 input authentication: hmac.
-import std.io.println;
-import std.text.from_bytes;
+import std.io.stdio.println;
+import std.string.from_bytes;
 import data_encoding.hex;
 import crypto.digest;
 

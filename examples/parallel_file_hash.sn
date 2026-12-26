@@ -1,13 +1,14 @@
 // Hashing a file on another thread: a worker reads the file, computes its SHA-256 and
 // returns the first byte of the digest when joined.
-import std.io.println;
-import std.text.number;
-import std.thread.thread;
+import std.io.stdio.println;
+import std.string.number;
+import std.thread.join_handle;
+import std.thread.functions;
 import std.fs.write_file;
 import std.fs.read_file;
 import std.fs.mutation;
 import crypto.sha256;
-import std.text.from_bytes;
+import std.string.from_bytes;
 
 def fingerprint(): int {
     let path: string = "parallel-hash-input.txt";

@@ -1,6 +1,6 @@
 // Ed25519: sign a message with a private seed, verify it with the public key.
-import std.io.println;
-import std.text.from_bytes;
+import std.io.stdio.println;
+import std.string.from_bytes;
 import crypto.ed25519;
 
 def main(): int {

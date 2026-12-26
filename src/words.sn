@@ -74,8 +74,8 @@
     }
 }
 
-// Constant-time equality for secret values of public length. This is the
-// single std implementation; std.bytes owns variable-time equality.
+// Constant-time equality for secret values of public length. Equality
+// of slices, which stops at the first difference, is std's.
 عام عرف بايتات_متساوية_بزمن_ثابت_تشفير(أ: &متجه ط8، ب: &متجه ط8): منطقي {
     ليكن الحجم: طبيعي = الطول(*أ) مثل طبيعي;
     إذا (الحجم != (الطول(*ب) مثل طبيعي)) { أرجع خطأ; };
